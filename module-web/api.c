@@ -559,6 +559,13 @@ static int tunnel_job(void);
 static int esim_operation_lock(void);
 static void communication(const char *action) {
     int pin_verify=!strcmp(action,"/sim-pin-verify"),sim_recover=!strcmp(action,"/sim-recover"),input[2]={-1,-1},guard=-1,data_guard=-1;
+    int tone=!strcmp(action,"/dtmf");
+    if(tone){
+        const char *key=field("digit");
+        if(strlen(key)!=1||!strchr("0123456789*#",key[0])||!valid_hex(field("requestId"),32)){
+            error_response(400,"通话按键参数无效");return;
+        }
+    }
     if(pin_verify||sim_recover){
         for(size_t i=0;i<field_count;i++)if((!pin_verify||strcmp(fields[i].name,"pin"))&&strcmp(fields[i].name,"stateToken")&&strcmp(fields[i].name,"requestId")&&strcmp(fields[i].name,"csrfToken")){error_response(400,"SIM 请求包含无效字段");return;}
         size_t n=strlen(field("pin")),t=strlen(field("stateToken"));
@@ -576,6 +583,7 @@ static void communication(const char *action) {
     else if(!strcmp(action,"/sms-delete")) {args[2]=(char *)field("storage");args[3]=(char *)field("index");args[4]=(char *)field("pdu");args[5]=(char *)field("sim");}
     else if(!strcmp(action,"/sms-send")) {args[2]=(char *)field("requestId");args[3]=(char *)field("pdus");args[4]=(char *)field("sim");}
     else if(strcmp(action,"/call-list")&&strcmp(action,"/radio")&&strcmp(action,"/esim-list")&&strcmp(action,"/sim-pin-state")&&strcmp(action,"/sim-pin-verify")&&strcmp(action,"/sim-recover")) {args[2]=(char *)field(!strcmp(action,"/call-dial")?"number":"callId");args[3]=(char *)field("requestId");}
+    if(tone)args[1]="call-dtmf";
     int diagnostic=-1;
     if(!strcmp(action,"/call-end")||!strcmp(action,"/call-list")){
         char name[768];if(path(name,sizeof name,runtime,"call-control.log")){
@@ -584,14 +592,20 @@ static void communication(const char *action) {
         }
     }
     int pipes[2];if(pipe(pipes)){if(diagnostic>=0)close(diagnostic);error_response(503,"无法启动通讯程序");return;}
+    if(tone && pipe(input)){close(pipes[0]);close(pipes[1]);error_response(503,"无法提交按键");return;}
     pid_t pid=fork();
     if(pid<0){close(pipes[0]);close(pipes[1]);if(diagnostic>=0)close(diagnostic);error_response(503,"无法启动通讯程序");return;}
     if(!pid) {
         close(pipes[0]);dup2(pipes[1],STDOUT_FILENO);close(pipes[1]);
         int nullfd=open("/dev/null",O_RDWR);if(nullfd>=0){dup2(nullfd,STDIN_FILENO);dup2(nullfd,STDERR_FILENO);close(nullfd);}
-        if(pin_verify||sim_recover){close(input[1]);dup2(input[0],STDIN_FILENO);close(input[0]);}
+        if(pin_verify||sim_recover||tone){close(input[1]);dup2(input[0],STDIN_FILENO);close(input[0]);}
         if(diagnostic>=0){dup2(diagnostic,STDERR_FILENO);setenv("QDC_COMM_DEBUG","1",1);}
         execv(helper,args);_exit(127);
+    }
+    if(tone){
+        close(input[0]);signal(SIGPIPE,SIG_IGN);
+        if(write(input[1],field("digit"),1)!=1)kill(pid,SIGKILL);
+        close(input[1]);
     }
     if(pin_verify||sim_recover){
         close(input[0]);char wire[2200];int n=pin_verify?snprintf(wire,sizeof wire,"%s\n%s\n%s\n",field("pin"),field("stateToken"),field("requestId")):snprintf(wire,sizeof wire,"%s\n%s\n",field("stateToken"),field("requestId"));
@@ -683,7 +697,7 @@ int main(int argc, char **argv) {
     if (!method || !action) { fprintf(stderr, "Use as CGI or --init.\n"); return 2; }
     int post = !strcmp(method, "POST"), get = !strcmp(method, "GET");
     if (!get && !post) { error_response(405, "请求方法不支持"); return 0; }
-    int comm = !strcmp(action,"/sim-recover")||!strcmp(action,"/sim-pin-verify")||!strcmp(action,"/esim-list")||!strcmp(action,"/sms-list")||!strcmp(action,"/sms-send")||!strcmp(action,"/sms-delete")||!strcmp(action,"/call-list")||!strcmp(action,"/call-dial")||!strcmp(action,"/call-answer")||!strcmp(action,"/call-end");
+    int comm = !strcmp(action,"/dtmf")||!strcmp(action,"/sim-recover")||!strcmp(action,"/sim-pin-verify")||!strcmp(action,"/esim-list")||!strcmp(action,"/sms-list")||!strcmp(action,"/sms-send")||!strcmp(action,"/sms-delete")||!strcmp(action,"/call-list")||!strcmp(action,"/call-dial")||!strcmp(action,"/call-answer")||!strcmp(action,"/call-end");
     if (!comm && strcmp(action, "/esim-operation") && strcmp(action, "/sim-pin-state") && strcmp(action, "/esim-job") && strcmp(action, "/call-history-list") && strcmp(action, "/call-history-clear") && strcmp(action, "/call-history-import") && strcmp(action, "/sms-outbox-list") && strcmp(action, "/sms-outbox-delete") && strcmp(action, "/oray-heartbeat") && strcmp(action, "/oray-heartbeat-set") && strcmp(action, "/oray-status") && strcmp(action, "/oray-qr") && strcmp(action, "/tunnel") && strcmp(action, "/tunnel-set") && strcmp(action, "/data") && strcmp(action, "/data-set") && strcmp(action, "/events") && strcmp(action, "/notify") && strcmp(action, "/notify-settings") && strcmp(action, "/notify-test") && strcmp(action, "/traffic") && strcmp(action, "/traffic-reset") && strcmp(action, "/audio-ticket") && strcmp(action, "/radio") && strcmp(action, "/login") && strcmp(action, "/logout") && strcmp(action, "/password") && strcmp(action, "/status") && strcmp(action, "/session")) {
         error_response(404, "页面不存在"); return 0;
     }
