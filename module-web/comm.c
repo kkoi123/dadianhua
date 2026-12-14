@@ -621,6 +621,69 @@ static void call_audio_check(Client *c) {
     /* More than one conversation is ambiguous: do not bridge the wrong call. */
     fprintf(output,"{\"ok\":true,\"active\":%s,\"callId\":%u,\"callKey\":\"%016llx\"}\n",active==1?"true":"false",active==1?id:0,(unsigned long long)(active==1?key:0));
 }
+/* Called under comm.lock. Only retain recent random request IDs in RAM. */
+static int reserve_tone(const char *id) {
+    char path[640],recent[32*32]={0};
+    if(!hex(id,32,32)||snprintf(path,sizeof path,"%s/tone-recent",run)>=(int)sizeof path)return 0;
+    int fd=safe_open(path,O_RDWR|O_CREAT);
+    if(fd<0)return 0;
+    ssize_t n=read(fd,recent,sizeof recent);
+    int ok=n>=0 && n%32==0;
+    for(ssize_t i=0;ok && i<n;i+=32)if(!memcmp(recent+i,id,32))ok=0;
+    if(ok){
+        memmove(recent+32,recent,sizeof recent-32);
+        memcpy(recent,id,32);
+        ok=lseek(fd,0,SEEK_SET)==0 && write(fd,recent,sizeof recent)==(ssize_t)sizeof recent;
+    }
+    close(fd);
+    return ok;
+}
+static int sole_conversation(Client *c,unsigned char cid) {
+    Packet state={0};
+    if(!calls(c,&state))return 0;
+    size_t n=0;
+    const unsigned char *p=find(&state,0x10,&n);
+    if(!p||n<1||n!=1+(size_t)p[0]*7)return 0;
+    unsigned live=0,matched=0;
+    for(unsigned i=0;i<p[0];i++){
+        const unsigned char *v=p+1+i*7;
+        if(v[1]!=9)live++;
+        if(v[0]==cid && v[1]==3)matched++;
+    }
+    return live==1 && matched==1;
+}
+static void call_dtmf(Client *c,const char *value,const char *id) {
+    unsigned char digit;
+    if(!digits(value,1,3)||atoi(value)<1||atoi(value)>255||
+       read(STDIN_FILENO,&digit,1)!=1||!digit||!strchr("0123456789*#",digit)){
+        error("通话按键参数无效");return;
+    }
+    unsigned char cid=(unsigned char)atoi(value);
+    if(!sole_conversation(c,cid)){error("请确认只有一通已接通的电话");return;}
+    if(!reserve_tone(id)){error("重复请求或无法记录按键状态");return;}
+    Packet start={0},stop={0},reply={0};
+    unsigned char data[]={cid,digit};
+    tlv(&start,1,data,sizeof data);
+    tlv(&stop,1,&cid,1);
+    int ok=request(c,0x29,&start,&reply,3000);
+    /* Only switch to Burst DTMF on explicit QMI_ERR_NOT_SUPPORTED. */
+    if(!ok && !transport_error && protocol_error==94){
+        Packet burst={0};
+        unsigned char single[]={cid,1,digit};
+        tlv(&burst,1,single,sizeof single);
+        ok=sole_conversation(c,cid) && request(c,0x28,&burst,&reply,3000);
+    }else if(ok || transport_error || !protocol_error){
+        /* A lost start acknowledgement must not leave a tone running. */
+        struct timespec delay={0,150000000};
+        while(ok && nanosleep(&delay,&delay)<0 && errno==EINTR){}
+        int stopped=request(c,0x2a,&stop,&reply,2000);
+        if(!stopped && sole_conversation(c,cid))stopped=request(c,0x2a,&stop,&reply,2000);
+        ok=ok && stopped;
+    }
+    if(ok)fputs("{\"ok\":true}\n",output);
+    else error("模块未确认按键，请先听语音提示，不要重复发送");
+}
+
 static void call_action(Client *c,const char *action,const char *value,const char *id) {
     int dial=!strcmp(action,"call-dial");
     if((dial&&!number(value))||(!dial&&(!digits(value,1,3)||atoi(value)>255||atoi(value)<1))){error("电话操作参数无效");return;}
@@ -687,6 +750,7 @@ int main(int argc,char **argv) {
     if(!strcmp(argv[1],"sms-list")&&argc==3)sms_list(&c,argv[2]);
     else if(!strcmp(argv[1],"sms-delete")&&argc==6)sms_delete(&c,argv[2],argv[3],argv[4],argv[5]);
     else if(!strcmp(argv[1],"sms-send")&&argc==5)sms_send(&c,argv[2],argv[3],argv[4]);
+    else if(!strcmp(argv[1],"call-dtmf")&&argc==4)call_dtmf(&c,argv[2],argv[3]);
     else if(!strcmp(argv[1],"call-list")&&argc==2)call_list(&c);
     else if(!strcmp(argv[1],"call-audio-check")&&argc==2)call_audio_check(&c);
     else if((!strcmp(argv[1],"call-dial")||!strcmp(argv[1],"call-answer")||!strcmp(argv[1],"call-end"))&&argc==4)call_action(&c,argv[1],argv[2],argv[3]);

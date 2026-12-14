@@ -121,6 +121,10 @@ char live_mode[64];mode(live_mode,sizeof live_mode);scenario=live_mode;
      delete_sent=1;
      if(strcmp(scenario,"delete-still-present")&&strcmp(scenario,"delete-verify-error")&&strcmp(scenario,"delete-reused"))deleted_storage=*storage;
    }
+   if(h==&voice_qmi_idl_service_object_v02&&(msg==0x29||msg==0x2a)){
+     unsigned len=0;const unsigned char *tone=field(req,req_n,1,&len);
+     if(!tone||len!=(msg==0x29?2u:1u)||tone[0]!=4||(msg==0x29&&tone[1]!='#'))return 1;
+   }
    const char *log=getenv("QDC_TEST_LOG");FILE *f=log?fopen(log,"a"):NULL;if(f){fprintf(f,"%s:%x\n",h==&wms_qmi_idl_service_object_v01?"sms":"voice",msg);fclose(f);}
 #ifdef WATCH_MOCK
    if(h==&voice_qmi_idl_service_object_v02&&msg==0x21){

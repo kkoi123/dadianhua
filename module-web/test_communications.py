@@ -7,9 +7,16 @@ SIM='89860000000000000000'
 with tempfile.TemporaryDirectory(prefix='qdc-comm-') as folder:
     base=pathlib.Path(folder); (base/'private').mkdir(mode=0o700);(base/'run').mkdir(mode=0o700)
     env={**os.environ,'QDC_WEB_ROOT':folder,'QDC_WEB_RUN':str(base/'run'),'QDC_TEST_LIBRARY':str(ROOT/'build/mock-qmi.dylib'),'QDC_TEST_LOG':str(base/'operations')}
-    def helper(*args, scenario='normal'):
-        return json.loads(subprocess.check_output([str(ROOT/'build/comm-native'),*args],env={**env,'QDC_TEST_SCENARIO':scenario}))
+    def helper(*args, scenario='normal', stdin=None):
+        return json.loads(subprocess.check_output([str(ROOT/'build/comm-native'),*args],input=stdin,env={**env,'QDC_TEST_SCENARIO':scenario}))
     def operations(): return (base/'operations').read_text().splitlines() if (base/'operations').exists() else []
+    def tone(scenario='conversation', cid='4', key=b'#', nonce='1'):
+        return helper('call-dtmf',cid,nonce*32,scenario=scenario,stdin=key)['ok']
+    assert not tone('normal') and not tone('incoming') and not tone(cid='5') and not tone(key=b'A')
+    assert operations()==[]
+    assert tone() and not tone()
+    assert operations()==['voice:29','voice:2a']
+    (base/'operations').unlink()
     radio=helper('radio');net=radio['network']
     assert radio['complete'] and net['operator']=='中国移动' and net['networkType']=='LTE'
     assert net['signalDbm']==-94 and net['simState']=='已就绪'
@@ -89,6 +96,9 @@ with tempfile.TemporaryDirectory(prefix='qdc-comm-') as folder:
     assert '401' in api('radio',method='GET')[0]
     head,login=api('login',{'username':'admin','password':'local-test-password-123'});cookie=next(l for l in head.splitlines() if l.startswith('Set-Cookie:')).split(': ',1)[1].split(';',1)[0]
     assert '403' in api('sms-delete',{'storage':'0','index':'7','pdu':PDU,'sim':SIM},cookie)[0]
+    assert '401' in api('dtmf',{})[0]
+    assert '403' in api('dtmf',{},cookie)[0]
+    assert '405' in api('dtmf',{},cookie,method='GET')[0]
     assert '405' in api('call-dial',{},cookie,method='GET')[0]
     assert '405' in api('radio',{},cookie)[0]
     head,result=api('radio',cookie=cookie,method='GET');assert result['complete'] and result['network']['operator']=='中国移动'
