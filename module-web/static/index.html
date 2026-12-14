@@ -11,7 +11,7 @@
   <script src="audio.js?v=0.3.43" defer></script>
   <script src="communications.js?v=0.3.43" defer></script>
   <script src="events.js?v=0.3.43" defer></script>
-  <script src="app.js?v=0.3.43" defer></script>
+  <script src="app.js?v=0.3.43-apn1" defer></script>
 </head>
 <body>
   <svg class="svg-definitions" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -115,6 +115,22 @@
             <div><dt>信号强度</dt><dd id="net-signal">未读取</dd></div>
           </dl>
           <dl class="details network-details"><div><dt>SIM 卡状态</dt><dd class="sim-state-actions"><span id="net-sim">未读取</span><button id="sim-pin-open" class="secondary" type="button" disabled>PIN 管理</button><button id="sim-recover-open" class="secondary" type="button" disabled>重新识别 SIM</button></dd></div><div><dt>漫游状态</dt><dd id="net-roaming">未读取</dd></div><div><dt id="net-apn-label">APN</dt><dd id="net-apn">未读取</dd></div></dl>
+          <button type="button" id="apn-open" aria-expanded="false" aria-controls="apn-panel" class="secondary full-width">APN 设置</button>
+          <form id="apn-panel" class="esim-manage" hidden>
+            <h3>接入点名称（APN）</h3>
+            <p id="apn-current" class="muted"></p>
+            <div class="esim-actions" id="apn-presets">
+              <button type="button" class="secondary" data-apn="">自动获取</button>
+              <button type="button" class="secondary" data-apn="cmnet">中国移动</button>
+              <button type="button" class="secondary" data-apn="ctnet">中国电信</button>
+              <button type="button" class="secondary" data-apn="3gnet">中国联通</button>
+            </div>
+            <label for="apn-value">手动 APN（留空为自动）</label>
+            <input id="apn-value" type="text" placeholder="自动获取" maxlength="63" spellcheck="false" autocapitalize="none" autocomplete="off" autocorrect="off">
+            <p class="esim-note">手动设置在同一运营商下重启保留。更改接入点将短暂断网，联网检查失败时会尝试恢复原设置。请勿断电。</p>
+            <p id="apn-result" class="muted" role="status"></p>
+            <div class="esim-actions"><button type="submit" class="primary" id="apn-save" disabled>保存并应用</button><button type="button" id="apn-read" class="secondary">重新读取</button><button type="button" id="apn-close" class="secondary">收起</button></div>
+          </form>
           <p id="data-message" class="form-message" role="status" hidden></p>
           <form id="sim-pin-form" class="esim-manage" hidden>
             <h3>SIM 卡管理</h3>

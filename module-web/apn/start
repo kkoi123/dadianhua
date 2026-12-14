@@ -1,0 +1,34 @@
+#!/bin/sh
+set -eu
+umask 077
+cd /usrdata/qdc-apn
+case "${1:-}" in
+ start) setsid /bin/sh ./start boot </dev/null >/run/qdc-apn.log 2>&1 & exit 0;;
+ boot) sleep 25;;
+ *) exec /bin/sh ./stock-start "$@";;
+esac
+exec 8>/run/qdc-auto.lock
+flock -n 8 || exit 0
+if [ -s pending ]; then exec ./worker; fi
+if [ -s manual ]; then
+ read -r saved name <manual
+ for n in 1 2 3 4 5 6; do
+   current=$(./profile) && break
+   sleep 5
+ done
+ [ -n "$current" ] || exit 1
+ set -- $current
+ if [ "$1" = "$saved" ]; then
+   [ "$2" = "$name" ] || exec ./worker "$1" "$2" "$name"
+   echo manual
+   exit 0
+ fi
+ if [ "$2" = "$name" ]; then
+   ./worker "$1" "$2" _
+   [ ! -s manual ] || exit 1
+ else
+   rm -f manual
+ fi
+fi
+flock -u 8
+exec /bin/sh ./stock-start boot

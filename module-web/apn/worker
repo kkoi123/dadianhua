@@ -1,0 +1,64 @@
+#!/bin/sh
+set -eu
+umask 077
+export PATH=/bin:/usr/bin:/sbin:/sbin:/usr/sbin
+cd /usrdata/qdc-apn
+state(){
+ echo "$1" >/run/apn-state.tmp && mv /run/apn-state.tmp /run/apn-state
+}
+idle(){
+ test ! -e /run/qdc-web/data-job &&
+ ql_manager_cli data_call default_profile | grep -Eq 'profile index: 1[[:space:]]*$' &&
+ /usrdata/qdc-web/www/cgi-bin/qdc-comm call-list | grep -Fq '"calls":[]'
+}
+online(){
+ ip route | grep -q '^default .*dev rmnet' &&
+ (ping -I rmnet_data0 -c1 -W3 223.5.5.5 >/dev/null 2>&1 ||
+ ping -I rmnet_data0 -c1 -W3 119.29.29.29 >/dev/null 2>&1 ||
+ timeout -t 5 nslookup www.baidu.com 223.5.5.5 >/dev/null 2>&1)
+}
+retry(){
+ idle || return 1
+ timeout -t 10 ql_manager_cli data_call down >/dev/null 2>&1 || :
+ sleep 2
+ timeout -t 12 ql_manager_cli data_call up >/dev/null 2>&1 || :
+}
+reconnect(){
+ retry || return 1
+ for i in 1 2 3 4 5 6; do sleep 3; if online; then return 0; fi; done
+ return 1
+}
+rollback(){
+ read -r sim old want < pending
+ now=$(./profile) || return 1
+ if [ "$now" != "$sim $old" ]; then
+   [ "$now" = "$sim $want" ] && idle && ./profile "$sim" "$want" "$old" >/dev/null || return 1
+ fi
+ rm -f pending
+ sync
+ if reconnect; then state restored; else state offline; fi
+}
+exec 9>>/run/qdc-web/data.lock
+flock -n 9 && idle || { state busy; exit 1; }
+if [ -s pending ]; then
+ rollback || state failed
+ exit 0
+fi
+sim=$1; old=$2; want=$3
+[ "$(./profile)" = "$sim $old" ] || { state changed; exit 1; }
+if [ "$old" != "$want" ]; then
+ echo "$sim $old $want" >pending.tmp
+ mv pending.tmp pending
+ sync
+ if ! ./profile "$sim" "$old" "$want" >/dev/null || ! reconnect; then
+   rollback || state failed
+   exit 0
+ fi
+fi
+if [ "$want" = _ ]; then rm -f manual; else
+ echo "$sim $want" >manual.tmp
+ mv manual.tmp manual
+fi
+rm -f pending
+sync
+state saved

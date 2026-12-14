@@ -463,6 +463,7 @@
   function setAuthenticated(authenticated, session = {}) {
     state.authenticated = authenticated;
     state.username = authenticated ? session.username || 'admin' : '';
+    if(!authenticated)closeApn();
     state.csrf = authenticated ? session.csrfToken || '' : '';
     communications.auth(authenticated);
     events?.auth(authenticated);
@@ -896,5 +897,60 @@
       if (error.status !== 401 && error.status !== 403) message('login-error', error.message, true);
     } finally { $('login-submit').disabled = false; }
   }
+  let apnEpoch=0, apnInfo=null;
+  function closeApn(){
+    apnEpoch++;apnInfo=null;$('apn-panel').hidden=true;$('apn-open').setAttribute('aria-expanded','false');
+    $('apn-value').value='';$('apn-current').textContent='';$('apn-result').textContent='';
+  }
+  function lockApn(locked){
+    for(const b of $('apn-presets').querySelectorAll('button')) b.disabled=locked;
+    $('apn-value').disabled=locked;$('apn-save').disabled=locked;
+  }
+  async function loadApn(value){
+    const epoch=++apnEpoch, saving=value!==undefined;
+    const label=$('apn-result');
+    lockApn(true);
+    $('apn-read').disabled=true;
+    label.textContent=saving?'正在提交，网络可能短暂中断…':'正在读取…';
+    const request=body=>api('apn',{method:'POST',body,timeout:24000});
+    try{
+      if(saving)await request({op:'save',home:apnInfo.home,old:apnInfo.old,value:value||'_'});
+      for(let attempt=0;attempt<95&&epoch===apnEpoch;attempt++){
+        if(saving||attempt)await new Promise(r=>setTimeout(r,2500));
+        if(epoch!==apnEpoch)return;
+        let info;
+        try{info=await request({op:'read',home:'_',old:'_',value:'_'});}
+        catch(e){if(epoch!==apnEpoch)return;if((saving||attempt)&&!e.status&&attempt<8){label.textContent='等待网络恢复…';continue;}throw e;}
+        if(epoch!==apnEpoch)return;
+        if(info.status==='running'){label.textContent='正在检查联网状态，请勿断电…';continue;}
+        if(!info.ok||!info.home||!info.old)throw Error('无法确认当前配置');
+        apnInfo=info;
+        $('apn-value').value=info.mode==='manual'?info.old:'';
+        $('apn-current').textContent='当前策略：'+(info.mode==='manual'?'手动':'自动')+' · 配置值：'+(info.old==='_'?'空 APN':info.old);
+        label.textContent=({saved:saving?'已保存并核对配置。':'',busy:'模块忙或正在通话，请稍后重试。',changed:'配置已变化，请重新核对。',restored:'联网检查失败，已恢复原设置。',offline:'已恢复原设置，网络尚未连通。',failed:'恢复未确认，请先检查模块。'})[info.status]||'';
+        lockApn(info.status==='failed');
+        if(saving)refresh().catch(()=>{});
+        return;
+      }
+      if(epoch===apnEpoch)label.textContent='等待超时，请重新读取。';
+    }catch(e){if(epoch===apnEpoch)label.textContent=(e.message||'请求失败')+'，请重新读取。';}
+    finally{if(epoch===apnEpoch)$('apn-read').disabled=false;}
+  }
+  $('apn-open').onclick=()=>{
+    if(!$('apn-panel').hidden)return closeApn();
+    $('apn-panel').hidden=false;$('apn-open').setAttribute('aria-expanded','true');loadApn();
+  };
+  $('apn-close').onclick=closeApn;
+  $('apn-read').onclick=()=>loadApn();
+  $('apn-presets').onclick=e=>{if(e.target.dataset.apn!==undefined)$('apn-value').value=e.target.dataset.apn;};
+  $('apn-panel').onsubmit=e=>{
+    e.preventDefault();
+    if(!apnInfo||$('apn-save').disabled||preview||!state.authenticated)return;
+    const v=$('apn-value').value.trim();
+    if(v&&(v.length>63||!v.split('.').every(s=>/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/i.test(s)))){
+      $('apn-result').textContent='请使用字母、数字、连字符和点，各段首尾须为字母或数字。';return;
+    }
+    if(confirm('将 APN 设为「'+(v||'自动获取')+'」。更改接入点会短暂断网，确认继续？'))loadApn(v);
+  };
   start();
 })();
