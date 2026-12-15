@@ -2,6 +2,10 @@
 
 在「网络 → APN 设置」读取默认数据配置，选择自动、移动、联通、电信或输入自定义值。留空表示自动。只修改 3GPP 数据配置 1 的 APN，不处理用户名、密码和 IMS 配置。手动值最长 63 个 ASCII 字符，允许字母、数字、点和连字符。设定按归属网络保留，同一运营商换卡也可能沿用。
 
+网络概览与设置面板优先显示与当前 IPv4 出口匹配的 QMI 会话 APN。会话缺少 APN 时显示 LTE 附着值，无法确认时显示“未读取”。附着值只用于显示，不作为手动设置生效的依据。自动模式对归属网络 45412 优先使用 cmhk。
+
+公网保存只提交一次，断线后轮询状态。主数据连接无法恢复时会尝试重新注册分组数据。运行 node apn/test-public.cjs 可检查请求重试和结果判断。
+
 ## 构建和安装
 
 1. 在 module-web 按原项目流程运行完整 build.sh 和 build-standalone.sh。前者会额外生成 dist/qdc-apn。使用本仓库的网页、CGI、qdc-comm 和 qdc-entry 配套部署。修改网页后要重新生成压缩文件和入口资源清单。
@@ -10,7 +14,7 @@
 
 ```sh
 adb push dist/qdc-apn/. /tmp/qdc-apn-stage/
-adb shell 'set -e; cd /tmp/qdc-apn-stage; sha256sum -c sha256sums; test ! -e /usrdata/qdc-apn/pending; umask 077; mkdir -p /usrdata/qdc-apn; for f in auto profile start stock-start worker web bootctl; do cp "$f" /usrdata/qdc-apn/"$f".new; chmod 700 /usrdata/qdc-apn/"$f".new; mv /usrdata/qdc-apn/"$f".new /usrdata/qdc-apn/"$f"; done; sync'
+adb shell 'set -e; cd /tmp/qdc-apn-stage; sha256sum -c sha256sums; test ! -e /usrdata/qdc-apn/pending; umask 077; mkdir -p /usrdata/qdc-apn; for f in auto profile session attach pslink active start stock-start worker web bootctl; do cp "$f" /usrdata/qdc-apn/"$f".new; chmod 700 /usrdata/qdc-apn/"$f".new; mv /usrdata/qdc-apn/"$f".new /usrdata/qdc-apn/"$f"; done; sync'
 adb shell '/usrdata/qdc-apn/bootctl on'
 ```
 

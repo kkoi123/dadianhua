@@ -16,12 +16,18 @@ flock -n 8 || { [ "$1" = read ] && reply '{"ok":true,"status":"running"}'; fail 
 current=$(./profile) || fail '503 Unavailable' '无法读取配置，请检查 SIM 卡或 APN 认证方式'
 if [ "$1" = read ]; then
  set -- $current
+ attached=""
+ active=$(./active 2>/dev/null) || {
+   rc=$?
+   active=""
+   if [ "$rc" = 10 ]; then attached=$(./attach 2>/dev/null) || attached=""; fi
+ }
  mode=auto
  if [ -s manual ] && [ "$(cat manual)" = "$current" ]; then mode=manual; fi
  s=$(cat /run/apn-state 2>/dev/null || echo ready)
  [ "$s" != running ] || s=failed
  [ ! -s pending ] || s=failed
- reply "$(printf '{"ok":true,"home":"%s","old":"%s","mode":"%s","status":"%s"}' "$1" "$2" "$mode" "$s")"
+ reply "$(printf '{"ok":true,"home":"%s","old":"%s","mode":"%s","status":"%s","active":"%s","attach":"%s"}' "$1" "$2" "$mode" "$s" "$active" "$attached")"
 fi
 [ "$1" = save ] && [ "$current" = "$2 $3" ] || fail '409 Conflict' '配置已变化，请重新打开设置'
 [ "$4" = _ ] || { [ "${#4}" -le 63 ] && printf '%s\n' "$4" | grep -Eq '^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*$' || bad; }

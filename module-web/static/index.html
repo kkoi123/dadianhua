@@ -11,7 +11,7 @@
   <script src="audio.js?v=0.3.43" defer></script>
   <script src="communications.js?v=0.3.43" defer></script>
   <script src="events.js?v=0.3.43" defer></script>
-  <script src="app.js?v=0.3.43-apn1" defer></script>
+  <script src="app.js?v=0.3.43-apn6" defer></script>
 </head>
 <body>
   <svg class="svg-definitions" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -114,11 +114,13 @@
             <div><dt>网络类型</dt><dd id="net-type">未读取</dd></div>
             <div><dt>信号强度</dt><dd id="net-signal">未读取</dd></div>
           </dl>
-          <dl class="details network-details"><div><dt>SIM 卡状态</dt><dd class="sim-state-actions"><span id="net-sim">未读取</span><button id="sim-pin-open" class="secondary" type="button" disabled>PIN 管理</button><button id="sim-recover-open" class="secondary" type="button" disabled>重新识别 SIM</button></dd></div><div><dt>漫游状态</dt><dd id="net-roaming">未读取</dd></div><div><dt id="net-apn-label">APN</dt><dd id="net-apn">未读取</dd></div></dl>
+          <dl class="details network-details"><div><dt>SIM 卡状态</dt><dd class="sim-state-actions"><span id="net-sim">未读取</span><button id="sim-pin-open" class="secondary" type="button" disabled>PIN 管理</button><button id="sim-recover-open" class="secondary" type="button" disabled>重新识别 SIM</button></dd></div><div><dt>漫游状态</dt><dd id="net-roaming">未读取</dd></div><div><dt id="net-apn-label">APN</dt><dd id="net-apn">未读取</dd></div><div id="attach-row" hidden><dt>LTE 附着 APN</dt><dd id="attach-value"></dd></div></dl>
           <button type="button" id="apn-open" aria-expanded="false" aria-controls="apn-panel" class="secondary full-width">APN 设置</button>
+          <style>#apn-panel p,#apn-current strong,#apn-panel label,#apn-presets button{color:#000!important;-webkit-text-fill-color:#000!important;opacity:1!important}#apn-presets button:disabled{cursor:not-allowed;border-style:dashed}</style>
           <form id="apn-panel" class="esim-manage" hidden>
             <h3>接入点名称（APN）</h3>
-            <p id="apn-current" class="muted"></p>
+            <p class="muted">接入点名称（APN）是您的设备连接运营商网络时使用的名称，系统会根据您的 SIM 卡自动匹配。如果无法上网，可以尝试修改这组参数。有关参数的作用，请咨询当地运营商。</p>
+            <p id="apn-current" class="muted" style="padding-top:12px"></p>
             <div class="esim-actions" id="apn-presets">
               <button type="button" class="secondary" data-apn="">自动获取</button>
               <button type="button" class="secondary" data-apn="cmnet">中国移动</button>
@@ -127,7 +129,7 @@
             </div>
             <label for="apn-value">手动 APN（留空为自动）</label>
             <input id="apn-value" type="text" placeholder="自动获取" maxlength="63" spellcheck="false" autocapitalize="none" autocomplete="off" autocorrect="off">
-            <p class="esim-note">手动设置在同一运营商下重启保留。更改接入点将短暂断网，联网检查失败时会尝试恢复原设置。请勿断电。</p>
+            <p class="esim-note">手动设置在同一运营商下重启保留。更改接入点将短暂断网；联网检查失败时请尝试恢复原设置，请勿断电。</p>
             <p id="apn-result" class="muted" role="status"></p>
             <div class="esim-actions"><button type="submit" class="primary" id="apn-save" disabled>保存并应用</button><button type="button" id="apn-read" class="secondary">重新读取</button><button type="button" id="apn-close" class="secondary">收起</button></div>
           </form>
