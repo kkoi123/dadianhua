@@ -1,0 +1,82 @@
+#!/bin/sh
+set -eu
+umask 077
+cd /usrdata/qdc-apn
+case ${1:-} in
+start) setsid /bin/sh ./start boot </dev/null >/run/qdc-apn.log 2>&1 & exit 0;;
+boot) :;;
+prepare|restore) ;;
+*) exit 0;;
+esac
+readsim(){
+ out=$(./auto) || return 1
+ home=$(echo "$out"|sed -n 's/^home=\([0-9]*\) target=.*/\1/p')
+ old=$(echo "$out"|sed -n 's/^profile1=//p')
+ case "$old" in empty|cmnet|cmhk|ctnet|3gnet) ;; *) return 1;; esac
+ case "$out" in *target=unknown*) return 1;; esac
+ test -n "$home"
+}
+idle(){
+ test ! -e /run/qdc-web/data-job &&
+ ql_manager_cli data_call default_profile | grep -Eq 'profile index: 1[[:space:]]*$' &&
+ /usrdata/qdc-web/www/cgi-bin/qdc-comm call-list | grep -Fq '"calls":[]'
+}
+online(){
+ route=$(ip route get 1.1.1.1 2>/dev/null|head -1)
+ nic=$(echo "$route"|awk '{for(i=1;i<NF;i++)if($i=="dev")print $(i+1)}')
+ case "$nic" in rmnet_data[0-7]) ;; *) return 1;; esac
+ addr=$(ql_manager_cli data_call info 1 v4 |awk '/Data call state:.*Connected/{ok=1} /^IP address:/&&ok{print $NF}')
+ [ -n "$addr" ] && echo " $route " |grep -Fq " src $addr " || return 1
+ timeout -t 4 nslookup www.cloudflare.com 2>/dev/null|grep -q '^Name:' || return 1
+ (ping -I "$nic" -c1 -W2 223.5.5.5 >/dev/null 2>&1 ||
+ curl -fsSm4 --interface "$nic" -o /dev/null https://www.cloudflare.com/cdn-cgi/trace) &&
+ [ "$route" = "$(ip route get 1.1.1.1 2>/dev/null|head -1)" ]
+}
+retry(){
+ idle || return 1
+ timeout -t 10 ql_manager_cli data_call down 1 v4 >/dev/null 2>&1 || :
+ sleep 2
+ timeout -t 12 ql_manager_cli data_call up 1 v4 0 >/dev/null 2>&1 || :
+}
+exec 8>/run/qdc-auto.lock
+flock -n 8
+for i in 1 2 3 4 5 6; do
+ if readsim && idle; then break; fi
+ sleep 5
+done
+readsim && idle || exit 1
+echo "$out"
+sim=$home
+exec 9>>/run/qdc-web/data.lock
+flock -n 9
+case "$1" in
+prepare) test "$old" != empty; echo "$home $old" > before-auto; sync; exec ./auto blank "$home" "$old";;
+restore) exec ./auto fallback "$home" "$old";;
+esac
+if [ "$home" = 45412 ]; then
+ if [ "$old" != cmhk ]; then
+  ./auto fallback "$home" "$old" || exit 1
+  retry
+ elif ! online || [ "$(./active 2>/dev/null |tr A-Z a-z)" != cmhk ]; then
+  retry
+ fi
+ sleep 4
+ online && echo fallback-online || echo offline
+ exit 0
+fi
+if [ "$old" != empty ]; then
+ ./auto blank "$home" "$old" && retry || echo blank-failed
+fi
+flock -u 9
+for i in 1 2 3 4 5 6; do
+ if online; then echo online; ./auto; exit 0; fi
+ sleep 6
+done
+flock -n 9
+readsim && test "$home" = "$sim" && idle || exit 1
+online && exit 0
+echo fallback
+./auto fallback "$home" "$old"
+retry
+sleep 12
+if online; then echo fallback-online; else echo offline; fi

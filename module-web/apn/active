@@ -1,0 +1,12 @@
+#!/bin/sh
+set -eu
+cd /usrdata/qdc-apn
+route4(){
+ ip route get 1.1.1.1 |awk 'NR==1{for(i=1;i<NF;i++){if($i=="dev")d=$(i+1);if($i=="src")a=$(i+1)}if(d~/^rmnet_data[0-7]$/ && a!="") print d,a}'
+}
+r=$(route4)
+set -- $r
+test "$#" = 2
+name=$(./session "$2" "${1#rmnet_data}")
+test "$r" = "$(route4)"
+printf '%s\n' "$name"

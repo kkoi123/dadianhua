@@ -1,0 +1,13 @@
+#!/bin/sh
+set -eu
+link=/etc/rc5.d/S99z-qdc-apn
+file=/usrdata/qdc-apn/start
+case "$1" in
+on) test -x "$file"; test ! -e "$link";;
+off) test "$(readlink "$link")" = "$file";;
+*) exit 1;;
+esac
+grep -q '^ubi0:rootfs / ubifs ro,' /proc/mounts
+mount -o remount,rw /
+trap 'sync; mount -o remount,ro /' EXIT
+if [ "$1" = on ]; then ln -s "$file" "$link"; else rm "$link"; fi

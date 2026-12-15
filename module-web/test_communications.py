@@ -90,6 +90,10 @@ with tempfile.TemporaryDirectory(prefix='qdc-comm-') as folder:
     head,login=api('login',{'username':'admin','password':'local-test-password-123'});cookie=next(l for l in head.splitlines() if l.startswith('Set-Cookie:')).split(': ',1)[1].split(';',1)[0]
     assert '403' in api('sms-delete',{'storage':'0','index':'7','pdu':PDU,'sim':SIM},cookie)[0]
     assert '405' in api('call-dial',{},cookie,method='GET')[0]
+    assert '401' in api('apn',{})[0]
+    assert '403' in api('apn',{},cookie)[0]
+    assert '405' in api('apn',{},cookie,method='GET')[0]
+    assert '400' in api('apn',{'op':'save','home':'46007','old':'_','value':'bad;input','csrfToken':login['csrfToken']},cookie)[0]
     assert '405' in api('radio',{},cookie)[0]
     head,result=api('radio',cookie=cookie,method='GET');assert result['complete'] and result['network']['operator']=='中国移动'
     assert len(operations())==before
