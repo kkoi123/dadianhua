@@ -9,10 +9,28 @@
   <script src="sms-codec.js?v=0.3.43" defer></script>
   <script src="call-audio.js?v=0.3.43" defer></script>
   <script src="audio.js?v=0.3.43" defer></script>
-  <script src="communications.js?v=0.3.43" defer></script>
+  <script src="communications.js?v=0.3.43-smstap1" defer></script>
   <script src="events.js?v=0.3.43" defer></script>
   <script src="app.js?v=0.3.43" defer></script>
-</head>
+<style>
+#sms-panel-list>.section-head{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+#sms-panel-list>.section-head>div:first-child{flex:1 1 90px;min-width:0}
+#sms-bulk{display:flex;margin:0;gap:8px;flex-wrap:wrap}
+#sms-bulk:empty{display:none}
+#sms-bulk:has(button:nth-child(2)){order:3;flex-basis:100%;justify-content:flex-start}
+#sms-panel-list>.section-head button{white-space:nowrap;flex:none;font-size:15px;font-weight:600;line-height:1.4;height:47px;padding:0 16px;gap:6px;border-radius:13px}
+#sms-panel-list>.section-head button svg{width:1em;height:1em;flex:none}
+@media(max-width:540px){
+ #sms-panel-list>.section-head{gap:6px}
+ #sms-panel-list>.section-head button{font-size:14px;padding:0 9px;height:44px;gap:4px}
+ #sms-panel-list>.section-head>div:first-child{flex-basis:72px}
+ #sms-bulk{gap:5px}
+}
+@media(max-width:390px){
+ #sms-panel-list>.section-head>div:first-child:has(+ #sms-bulk>button:only-child){flex-basis:100%}
+ #sms-bulk:has(button:only-child){margin-left:auto}
+}
+#page-sms .comm-item-head{display:flex;align-items:flex-start;gap:8px}#page-sms .comm-item-head>div:first-child{flex:1;min-width:0;overflow-wrap:anywhere}#page-sms .comm-item-head>.sms-storage-card{flex:none;margin:0;align-self:flex-start}.sms-storage-card.sms-read{background:#bbf7d0;color:#166534}.sms-preview[data-tap]{cursor:pointer}.sms-preview[data-tap] .comm-actions{cursor:auto}</style></head>
 <body>
   <svg class="svg-definitions" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
     <symbol id="icon-module" viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="3"/><path d="M9 3v4h6V3M9 11h6M9 15h2m2 0h2M9 18h6"/></symbol>
@@ -76,7 +94,7 @@
         </div>
         <p id="sms-message" class="form-message comm-feedback" role="status" hidden></p>
         <article id="sms-panel-list" class="card sms-inbox" role="tabpanel" aria-labelledby="sms-tab-list">
-          <div class="section-head"><div><h2>收件箱</h2><p id="sms-count" class="muted">正在读取当前卡的短信</p></div><button id="sms-refresh" class="secondary">刷新</button></div>
+          <div class="section-head"><div><h2>收件箱</h2><p id="sms-count" class="muted">正在读取当前卡的短信</p></div><div class="comm-actions" id="sms-bulk"></div><button id="sms-refresh" class="secondary"><svg aria-hidden="true"><use href="#icon-refresh"></use></svg>刷新</button></div>
           <div id="sms-list"><p class="empty">尚未读取短信</p></div>
           <button id="sms-more" class="secondary full-width" hidden>加载更多</button>
         </article>

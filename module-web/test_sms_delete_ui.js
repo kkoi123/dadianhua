@@ -1,7 +1,8 @@
+const shared={};
 /* Exercise real delete click handlers; all API/storage data is local. */
 const fs = require('node:fs'), vm = require('node:vm'), assert = require('node:assert/strict');
 const codec = require('./static/sms-codec.js');
-class Element {
+class Element { before(){} querySelectorAll(){return []} 
   constructor() { this.children = []; this.listeners = {}; this.dataset = {}; this.textContent = ''; this.value = ''; this.classList = { toggle() {} }; }
   append(...nodes) { this.children.push(...nodes); }
   replaceChildren(...nodes) { this.children = nodes.flatMap(n => n.fragment ? n.children : [n]); }
@@ -18,14 +19,16 @@ function setup(mode, pdus, stores = []) {
     getElementById(id) { if (!nodes.has(id)) nodes.set(id, new Element()); return nodes.get(id); },
     querySelectorAll() { return []; }, createElement() { return new Element(); },
     createDocumentFragment() { const node = new Element(); node.fragment = true; return node; } };
-  const context = { document: doc, crypto: require('node:crypto').webcrypto, QDCSmsCodec: codec, confirm() { return true; },
-    localStorage: { getItem() { return null; }, setItem() {} }, setInterval() { return 1; }, clearInterval() {} };
+  const context = { document: doc, crypto: require('node:crypto').webcrypto, QDCSmsCodec: mode==="sort"?{decode:pdu=>({number:"N"+pdu,timestamp:pdu*1000,body:"test"})}:codec, confirm() { return mode!=="cancel"; },
+    localStorage: { getItem() { return null; }, setItem() {} }, setInterval(fn,ms) { if(ms===5000)doc.tick=fn;return 1; }, clearInterval() {} };
   context.window = context; vm.createContext(context); vm.runInContext(source, context);
   const ui = context.createQDCCommunications({ preview: false, toast() {}, audio: {
     async prepare() {}, calls(calls) { audioActive = calls.some(c => c.state === 3); },
     stop() { audioActions.push('stop');audioActive = false; },
   }, async api(name, options) {
     const body = options.body;
+    if(name==="sms-flags"){if(body.value==="d")delete shared[body.id];else if(body.value!=="r")shared[body.id]=+body.value;return {flags:{...shared}}}
+    if(name==='sms-list'&&mode==='sort')return {sim:'test-sim',canMutate:true,next:body.cursor==='0'?8:null,messages:records.slice(+body.cursor,+body.cursor+8)};
     if (name === 'sms-list') return { sim: 'test-sim', canMutate: true, next: null, messages: records.map(x => ({ ...x })), readErrors: 0, storageErrors: 0 };
     if (name === 'call-dial') { dialCalls.push({ ...body }); return { ok: true }; }
     if (name === 'call-end') {
@@ -51,10 +54,40 @@ function setup(mode, pdus, stores = []) {
     for (let i = 0; i < 100; i++) { await new Promise(resolve => setImmediate(resolve)); if (!nodes.get('sms-refresh').disabled) return; }
     throw new Error('Delete operation did not finish');
   }
-  return { nodes, deleteCalls, dialCalls, hangupCalls, audioActions, ui, all, async idle() { await idle(); }, click(id) { nodes.get(id).listeners.click(); }, open() { all(nodes.get('sms-list')).find(x => x.textContent === '查看').listeners.click(); }, async read() { ui.auth(true); ui.page('sms'); await idle(); },
+  return { doc,nodes, deleteCalls, dialCalls, hangupCalls, audioActions, ui, all, async idle() { await idle(); }, click(id) { nodes.get(id).listeners.click(); }, open() { all(nodes.get('sms-list')).find(x => x.textContent === '查看').listeners.click(); }, async read() { ui.auth(true); ui.page('sms'); await idle(); },
     async remove() { const button = [...all(nodes.get('sms-detail-content')), ...all(nodes.get('sms-list'))].find(x => x.textContent === '删除'); assert(button); button.listeners.click(); await idle(); } };
 }
 (async () => {
+  {
+    const make=()=>setup('sort',[1,2,3,4,5,6,7,8,9]);
+     let t=make();await t.read();
+     const count=n=>assert(t.nodes.get('sms-count').textContent.includes(n+' 条未读'));
+     count(9);assert.equal(t.nodes.get('sms-list').children[0].children[0].children[0].children[0].textContent,'N9');
+     const second=make();await second.read();t.open();await t.idle();count(8);t=second;t.doc.tick();await t.idle();count(8);
+     t.all(t.nodes.get('sms-list')).find(n=>n.textContent==='标为未读').listeners.click();await t.idle();count(9);
+     console.log('sort + read flags OK')
+  }
+  {
+    const t=setup('success',[codec.encode('13800138000','测试',1)[0]]);await t.read()
+    const row=t.nodes.get('sms-list').children[0],open=t.all(row).find(x=>x.textContent==='查看')
+    let n=0;open.click=()=>{n++;open.listeners.click()}
+    row.listeners.click({target:{closest:()=>true}});assert.equal(n,0)
+    row.listeners.click({target:{closest:()=>null}});assert.equal(n,1)
+    assert.equal(t.nodes.get('sms-panel-detail').hidden,false)
+    assert.equal(t.deleteCalls.length,0);console.log('tap OK')
+  }
+  {
+    for(const mode of ['success','cancel','partial','no-proof','logout','subset']){
+    const test=setup(mode,['a','b','c'].map((x,i)=>codec.encode('13800138000',x,i)[0]));await test.read();
+    const click=name=>test.all(test.nodes.get('sms-bulk')).find(x=>x.textContent===name).listeners.click();
+    click('批量删除');click('全选');click('取消全选');click('全选');
+    if(mode==='subset'){let box=test.all(test.nodes.get('sms-list')).find(x=>x.type==='checkbox');box.checked=false;box.listeners.change()}
+    click(mode==='subset'?'删除所选（2）':'删除所选（3）');await test.idle();
+    assert.equal(test.deleteCalls.length,({success:3,cancel:0,partial:2,'no-proof':1,logout:1,subset:2})[mode]);
+    if(mode==='subset')assert.deepEqual(test.deleteCalls.map(x=>x.index),['8','9']);
+    console.log(mode,'ok')
+    }
+  }
   const short = codec.encode('13800138000', '测试', 1)[0], other = codec.encode('13800138000', '其他', 2)[0];
   let test = setup('success', [short, other]); await test.read();
   assert.equal(test.all(test.nodes.get('sms-list')).filter(x => x.className === 'sms-storage-card' && x.textContent === '卡').length, 2);
