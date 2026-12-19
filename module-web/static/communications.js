@@ -66,6 +66,15 @@
     function button(label, action, danger = false) {
       const node = document.createElement('button'); node.type = 'button'; node.className = danger ? 'secondary danger' : 'secondary'; node.textContent = label; node.dataset.commAction = '1'; node.addEventListener('click', action); return node;
     }
+    function enableSmsTap(view,open){
+      view.item.dataset.tap='details';
+      view.item.addEventListener('click',event=>{
+        if(open.hidden||event.defaultPrevented||event.target.closest('button,a,input,label,.comm-actions'))return;
+        const selection=window.getSelection?.();
+        if(selection&&!selection.isCollapsed&&view.item.contains(selection.anchorNode))return;
+        open.click();
+      });
+    }
     function card(title, subtitle, body) {
       const item = document.createElement('article'); item.className = 'comm-item';
       const head = document.createElement('div'); head.className = 'comm-item-head';
@@ -92,46 +101,49 @@
       } while (cursor !== null);
       return items;
     }
-    function renderMessages() {
-      const decoded = messages.map(raw => {
-        try { if (raw.format !== 6) throw new Error('此短信格式暂不支持'); return { ...codec.decode(raw.pdu), slots: [raw] }; }
-        catch (error) { return { number: '无法解析的短信', body: error.message, slots: [raw], timestamp: null }; }
-      });
-      const grouped = [], segments = new Map();
-      for (const item of decoded) {
-        if (!item.concat) { grouped.push(item); continue; }
-        const { ref, total, seq } = item.concat;
-        const key = `${item.number}:${item.outgoing}:${ref}:${total}`;
-        let buckets = segments.get(key) || [];
-        let group = buckets.find(g => Math.abs((item.timestamp || 0) - (g.timestamp || 0)) < 300000 && (!g.parts.has(seq) || g.parts.get(seq) === item.body));
-        if (!group) { group = { ...item, parts: new Map(), slots: [] }; buckets.push(group); segments.set(key, buckets); grouped.push(group); }
-        group.parts.set(seq, item.body); group.slots.push(...item.slots);
-      }
-      grouped.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
-      const fragment = document.createDocumentFragment(); let selectedView = null;
-      for (const item of grouped) {
-        let body = item.body, partNote = '';
-        if (item.parts) { body = ''; for (let i = 1; i <= item.concat.total; i++) body += item.parts.get(i) ?? '[缺失分段]'; if (item.parts.size < item.concat.total) partNote = ` · 分段 ${item.parts.size}/${item.concat.total}`; }
-        const key = item.slots.map(slot => `${slot.storage}:${slot.index}:${slot.pdu}`).join('|');
-        const view = card(item.number, `${item.outgoing ? '发出' : '收到'} · ${date(item.timestamp)}${partNote}`, body);
-        if (item.slots.some(slot => slot.storage === 0)) {
-          const badge = document.createElement('span'); badge.className = 'sms-storage-card'; badge.textContent = '卡';
-          badge.title = item.slots.every(slot => slot.storage === 0) ? '存储在 SIM 卡中' : '包含存储在 SIM 卡中的分段或副本';
-          badge.setAttribute('aria-label', badge.title); view.head.children[0].children[0].append(badge);
+    const marks=new Map();
+    function markKey(key){
+      let a=2166136261,b=5381;
+      for(const c of sim+'|'+key){a=Math.imul(a^c.charCodeAt(0),16777619);b=Math.imul(b,33)^c.charCodeAt(0)}
+      return (a>>>0).toString(16).padStart(8,'0')+(b>>>0).toString(16).padStart(8,'0');
+    }
+    let serial=Promise.resolve(),polling=false,flagsReady=false;
+    function syncFlags(id='0000000000000000',value='r'){
+      const epoch=generation;
+      serial=serial.then(async()=>{
+        if(epoch!==generation||!authenticated||preview)return;
+        try{
+          const {flags}=await api('sms-flags',{method:'POST',body:{id,value},timeout:9000});
+          if(epoch!==generation||!authenticated)return;
+          const rows=Object.entries(flags);
+          const changed=!flagsReady||rows.length!==marks.size||rows.some(([k,v])=>marks.get(k)!==(v===1));
+          marks.clear();for(const [k,v] of rows)marks.set(k,v===1);
+          flagsReady=true;
+          if(changed&&value!=='d')renderMessages();
+        }catch(e){
+          if(epoch!==generation)return;
+          flagsReady=false;
+          toast('短信状态未同步，请刷新后核对');
         }
-        view.item.className += ' sms-preview';
-        const open = document.createElement('button'); open.type = 'button'; open.className = 'sms-open'; open.textContent = '查看'; open.setAttribute('aria-label', `查看 ${item.number} 的短信`);
-        open.addEventListener('click', () => { detailOrigin = 'list'; selectedOutbox = null; selectedSMS = key; $('sms-back').textContent = '‹ 收件箱'; renderMessages(); smsView('detail'); $('sms-back').focus(); });
-        view.actions.append(open);
-        if (/^\+?\d+$/.test(item.number)) view.actions.append(button('回复', () => { $('sms-number').value = item.number; selectedSMS = null; smsView('compose'); $('sms-body').focus(); }));
-        if (canMutate) view.actions.append(button('删除', () => {
-          const partText = item.parts && item.parts.size < item.concat.total ? '当前已读取的分段' : item.slots.length > 1 ? '对应的所有分段' : '短信';
-          if (!confirm(`删除 ${item.number} 的这条短信？此操作会从模块存储中删除${partText}。`)) return;
-          const expectedSim = sim, slots = item.slots.slice();
+      });
+      return serial;
+    }
+    function readFlag(id,item){
+      return marks.has(id)?marks.get(id):item.slots.every(s=>s.tag===0);
+    }
+    function mark(id,value){return syncFlags(id,value?'1':'0')}
+    function pollFlags(){
+      if(polling||busy||preview||!authenticated||page!=='sms'||document.hidden||!messages.length||smsPanel==='outbox'||smsPanel==='compose')return;
+      polling=true;syncFlags().finally(()=>{polling=false});
+    }
+    window.setInterval?.(pollFlags,5000);
+    document.addEventListener?.('visibilitychange',pollFlags);
+    function removeSlots(expectedSim,slots,ids){
           operation(async valid => {
             status('sms-message', '正在删除并复查模块短信…');
             let removed = 0;
             for (const slot of slots) {
+              status('sms-message','正在删除存储项 '+(removed+1)+' / '+slots.length+'，请勿断电。');
               if (!valid()) return;
               try {
                 const result = await request('sms-delete', { storage: String(slot.storage), index: String(slot.index), pdu: slot.pdu, sim: expectedSim });
@@ -153,9 +165,96 @@
             const latest = await snapshot(expectedSim, valid);
             if (!latest) return;
             messages = latest; next = null; renderMessages();
-            if (messages.some(slot => slots.some(target => target.storage === slot.storage && target.index === slot.index && target.pdu === slot.pdu))) throw new Error('模块仍保留这条短信，未确认完全删除。');
-            status('sms-message', '短信已从模块删除并复查。');
+            if (messages.some(slot => slots.some(target => target.storage === slot.storage && target.index === slot.index && target.pdu === slot.pdu))) throw new Error('模块仍保留选中的短信，未确认完全删除。');
+            for(const id of ids){if(!valid())return;if(marks.has(id))await syncFlags(id,'d')}
+            if(valid())status('sms-message', '短信已从模块删除并复查。');
           }, 'sms-message');
+    }
+    let selecting=false;
+    const chosen=new Set();
+    function resetSelection(){selecting=false;chosen.clear();$('sms-bulk').replaceChildren()}
+    function renderMessages() {
+      let unread=0;
+      const decoded = messages.map(raw => {
+        try { if (raw.format !== 6) throw new Error('此短信格式暂不支持'); return { ...codec.decode(raw.pdu), slots: [raw] }; }
+        catch (error) { return { number: '无法解析的短信', body: error.message, slots: [raw], timestamp: null }; }
+      });
+      const grouped = [], segments = new Map();
+      for (const item of decoded) {
+        if (!item.concat) { grouped.push(item); continue; }
+        const { ref, total, seq } = item.concat;
+        const key = `${item.number}:${item.outgoing}:${ref}:${total}`;
+        let buckets = segments.get(key) || [];
+        let group = buckets.find(g => Math.abs((item.timestamp || 0) - (g.timestamp || 0)) < 300000 && (!g.parts.has(seq) || g.parts.get(seq) === item.body));
+        if (!group) { group = { ...item, parts: new Map(), slots: [] }; buckets.push(group); segments.set(key, buckets); grouped.push(group); }
+        group.timestamp=Math.max(group.timestamp||0,item.timestamp||0); group.parts.set(seq, item.body); group.slots.push(...item.slots);
+      }
+      grouped.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+      const bulk=$('sms-bulk');
+      bulk.replaceChildren();
+      const rows=[];
+      if(!canMutate||!sim||!grouped.length||detailOrigin==='list'&&selectedSMS)resetSelection();
+      const updateBulk=()=>{
+        bulk.replaceChildren();
+        if(!canMutate||!sim||!grouped.length||detailOrigin==='list'&&selectedSMS)return;
+        if(!selecting){
+          const batch=button('批量删除',()=>{selecting=true;renderMessages()});
+          batch.insertAdjacentHTML?.('afterbegin','<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7"/></svg>');
+          bulk.append(batch);
+          return;
+        }
+        const all=rows.length===chosen.size;
+        bulk.append(button(all?'取消全选':'全选',()=>{
+          chosen.clear();
+          for(const row of rows){row.box.checked=!all;if(!all)chosen.add(row.key)}
+          updateBulk();
+        }),button('取消',()=>{resetSelection();renderMessages()}));
+        if(chosen.size)bulk.append(button('删除所选（'+chosen.size+'）',()=>{
+          if(busy||!authenticated||!canMutate)return;
+          const selected=rows.filter(r=>chosen.has(r.key));
+          const slots=selected.flatMap(r=>r.slots);
+          if(!slots.length||!confirm('永久删除所选 '+selected.length+' 条短信（共 '+slots.length+' 个已读取的存储项，含长短信分段）？删除后无法恢复。'))return;
+          resetSelection();renderMessages();removeSlots(sim,slots,selected.map(r=>markKey(r.key)));
+        },true));
+      };
+      const fragment = document.createDocumentFragment(); let selectedView = null;
+      for (const item of grouped) {
+        let body = item.body, partNote = '';
+        if (item.parts) { body = ''; for (let i = 1; i <= item.concat.total; i++) body += item.parts.get(i) ?? '[缺失分段]'; if (item.parts.size < item.concat.total) partNote = ` · 分段 ${item.parts.size}/${item.concat.total}`; }
+        const key = item.slots.map(slot => `${slot.storage}:${slot.index}:${slot.pdu}`).sort().join('|');
+        const view = card(item.number, `${item.outgoing ? '发出' : '收到'} · ${date(item.timestamp)}${partNote}`, body);
+        const id=markKey(key),read=readFlag(id,item);
+        if(!item.outgoing){
+          if(!read)unread++;
+          const badge=document.createElement('span');
+          badge.className=read?'sms-storage-card sms-read':'sms-storage-card';
+          badge.textContent=read?'已读':'未读';
+          view.head.append(badge);
+        }
+        if (item.slots.some(slot => slot.storage === 0)) {
+          const badge = document.createElement('span'); badge.className = 'sms-storage-card'; badge.textContent = '卡';
+          badge.title = item.slots.every(slot => slot.storage === 0) ? '存储在 SIM 卡中' : '包含存储在 SIM 卡中的分段或副本';
+          badge.setAttribute('aria-label', badge.title); view.head.children[0].children[0].append(badge);
+        }
+        view.item.className += ' sms-preview';
+        if(selecting){
+          const box=document.createElement('input');
+          box.type='checkbox';box.checked=chosen.has(key);box.dataset.commAction='1';
+          box.setAttribute('aria-label','选择 '+item.number+' '+date(item.timestamp));
+          box.setAttribute('style','width:24px;height:24px;min-height:0;flex:none;cursor:pointer');
+          box.addEventListener('change',()=>{if(box.checked)chosen.add(key);else chosen.delete(key);updateBulk()});
+          rows.push({key,slots:item.slots,box});view.head.append(box);fragment.append(view.item);continue;
+        }
+        const open = document.createElement('button'); open.type = 'button'; open.className = 'sms-open'; open.textContent = '查看'; open.setAttribute('aria-label', `查看 ${item.number} 的短信`);
+        open.addEventListener('click', () => { if(!item.outgoing&&!read)mark(id,true); detailOrigin = 'list'; selectedOutbox = null; selectedSMS = key; $('sms-back').textContent = '‹ 收件箱'; renderMessages(); smsView('detail'); $('sms-back').focus(); });
+        view.actions.append(open); enableSmsTap(view,open);
+        if(!item.outgoing)view.actions.append(button(read?'标为未读':'标为已读',()=>{mark(id,!read);renderMessages()}));
+        if (/^\+?\d+$/.test(item.number)) view.actions.append(button('回复', () => { $('sms-number').value = item.number; selectedSMS = null; smsView('compose'); $('sms-body').focus(); }));
+        if (canMutate) view.actions.append(button('删除', () => {
+          const partText = item.parts && item.parts.size < item.concat.total ? '当前已读取的分段' : item.slots.length > 1 ? '对应的所有分段' : '短信';
+          if (!confirm(`删除 ${item.number} 的这条短信？此操作会从模块存储中删除${partText}。`)) return;
+          const expectedSim = sim, slots = item.slots.slice();
+          removeSlots(expectedSim,slots,[id]);
         }, true));
         if (selectedSMS === key) {
           selectedView = view.item; selectedView.className = 'comm-item sms-full'; open.hidden = true;
@@ -166,7 +265,8 @@
         if (selectedSMS && !selectedView) { selectedSMS = null; if (smsPanel === 'detail') smsView('list'); }
       }
       if (!grouped.length) { const empty = document.createElement('p'); empty.className = 'empty'; empty.textContent = '当前已读取的短信列表为空'; fragment.append(empty); }
-      $('sms-list').replaceChildren(fragment);$('sms-count').textContent = `共 ${grouped.length} 条短信${next !== null ? ' · 还有更多' : ''}${canMutate || preview ? '' : ' · 仅可查看'}`;
+      $('sms-list').replaceChildren(fragment);$('sms-count').textContent = `共 ${grouped.length} 条短信 · ${unread} 条未读${next !== null ? ' · 还有更多' : ''}${canMutate || preview ? '' : ' · 仅可查看'}`;
+      updateBulk();
       $('sms-more').hidden = next === null; controls();
     }
     async function fetchMessages(more = false) {
@@ -177,16 +277,30 @@
           renderMessages(); status('sms-message', '预览内容，不读取或发送真实短信。'); return;
         }
         if (!more) { next = null; canMutate = false; controls(); }
-        const result = await request('sms-list', { cursor: String(more ? next || 0 : 0) });
-        if (!valid()) return;
-        if (more && sim && result.sim !== sim) { messages = []; next = null; canMutate = false; sim = ''; renderMessages(); throw new Error('SIM 卡已变化，请重新刷新短信列表。'); }
-        sim = typeof result.sim === 'string' ? result.sim : ''; canMutate = result.canMutate === true;
-        if (!more) messages = [];
-        const items = Array.isArray(result.messages) ? result.messages : [];
-        for (const item of items) { if (!messages.some(x => x.storage === item.storage && x.index === item.index)) messages.push(item); }
-        next = Number.isInteger(result.next) && result.next >= 0 ? result.next : null;
+        const rows=new Map(), seen=new Set();
+        let cursor=0,identity,editable=true,partial=false;
+        do {
+          if(!valid())return;
+          if(seen.size>=128||seen.has(cursor)||!Number.isInteger(cursor)||cursor<0)throw Error('短信分页异常，请刷新。');
+          seen.add(cursor);
+          const result=await request('sms-list',{cursor:String(cursor)});
+          if(!valid())return;
+          const current=result.sim||'';
+          if((cursor===0&&sim&&sim!==current)||(cursor!==0&&identity!==current)){
+            messages=[];sim='';canMutate=false;renderMessages();
+            if(cursor!==0)throw Error('SIM 卡已变化，请刷新。');
+          }
+          identity=current;
+          editable=editable&&result.canMutate===true;
+          if(!Array.isArray(result.messages))throw Error('短信列表数据不完整');
+          partial=partial||result.readErrors||result.storageErrors;
+          for(const slot of result.messages)rows.set(slot.storage+':'+slot.index,slot);
+          cursor=result.next;
+          if(cursor!==null)status('sms-message','已读取 '+rows.size+' 个存储项…');
+        }while(cursor!==null);
+        await syncFlags();if(!valid())return;resetSelection();sim=identity;canMutate=editable;messages=Array.from(rows.values());next=null;
         renderMessages();
-        status('sms-message', result.readErrors || result.storageErrors ? '部分短信或存储暂未读到，可以刷新重试。' : next !== null ? `模块有 ${result.total} 个存储项，可加载更多。` : '短信已更新。', !!(result.readErrors || result.storageErrors));
+        status('sms-message',partial?'部分短信未能读取，请刷新。':flagsReady?'已按最新时间排序 · 已读状态由模块同步':'已读状态未同步，请刷新',!!partial||!flagsReady);
       }, 'sms-message');
     }
     function sentContent(record) {
@@ -217,7 +331,7 @@
         const open = document.createElement('button'); open.type = 'button'; open.className = 'sms-open'; open.textContent = '查看';
         open.setAttribute('aria-label', `查看发给 ${content.number} 的短信`);
         open.addEventListener('click', () => { detailOrigin = 'outbox'; selectedSMS = null; selectedOutbox = record.id; $('sms-back').textContent = '‹ 已发送'; renderOutbox(); smsView('detail'); $('sms-back').focus(); });
-        view.actions.append(open);
+        view.actions.append(open); enableSmsTap(view,open);
         if (content.editable) view.actions.append(button('再次编辑', () => {
           $('sms-number').value = content.number; $('sms-body').value = content.body; updateParts();
           selectedOutbox = null; smsView('compose'); $('sms-body').focus();
@@ -389,7 +503,7 @@
     $('call-clear').addEventListener('click', () => { if(busy || preview || !authenticated || !confirm('清除模块中的所有通话记录？手机和电脑都会同步清除，不会挂断当前电话。')) return; operation(async valid => { await migrateHistory(valid); if(!valid())return; await request('call-history-clear'); if(valid()){history=[];historyNext=null;renderHistory();status('call-message','通话记录已清除。');} }, 'call-message'); });
     renderHistory();
     return {
-      auth(value) { authenticated = value;generation++;if(!value) { history=[];historyNext=null;historyPending=false;renderHistory();audio?.stop();selectedSMS=null;selectedOutbox=null;outbox=[];outboxNext=null;outboxLoaded=false;detailOrigin='list';$('sms-outbox-list').replaceChildren();$('sms-outbox-count').textContent='';smsView('list');phoneView('dial');$('sms-detail-content').replaceChildren();$('call-live').hidden=true;sim='';messages=[];next=null;activeCalls=[];canMutate=false;haveCallState=false;$('sms-list').replaceChildren();$('call-list').replaceChildren();$('sms-compose').reset();status('sms-message','');status('call-message',''); } controls(); },
+      auth(value) { authenticated = value;generation++;if(!value) { marks.clear();flagsReady=false;resetSelection();history=[];historyNext=null;historyPending=false;renderHistory();audio?.stop();selectedSMS=null;selectedOutbox=null;outbox=[];outboxNext=null;outboxLoaded=false;detailOrigin='list';$('sms-outbox-list').replaceChildren();$('sms-outbox-count').textContent='';smsView('list');phoneView('dial');$('sms-detail-content').replaceChildren();$('call-live').hidden=true;sim='';messages=[];next=null;activeCalls=[];canMutate=false;haveCallState=false;$('sms-list').replaceChildren();$('call-list').replaceChildren();$('sms-compose').reset();status('sms-message','');status('call-message',''); } controls(); },
       activeCall() { return activeCalls.some(c => c.state === 3); },
       events(data, changedSMS) {
         if (!authenticated) return;
@@ -397,7 +511,7 @@
         else { haveCallState = false; $('phone-state').textContent = '暂未连接'; $('phone-state').classList.toggle('ready', false); controls(); }
         if (changedSMS) { if (page === 'sms') { if (busy) smsPending = true; else fetchMessages(); } else { messages = []; next = null; } }
       },
-      page(value) { page=value;if(!authenticated)return;if(value==='sms'){if(smsPanel==='outbox'||smsPanel==='detail'&&detailOrigin==='outbox'){if(!outboxLoaded)fetchOutbox();}else if(!messages.length)fetchMessages();}if(value==='phone'){if(phonePanel==='history')fetchHistory();else fetchCalls();} },
+      page(value) { if(page==='sms'&&value!=='sms'&&selecting){resetSelection();renderMessages()}page=value;if(!authenticated)return;if(value==='sms'){if(smsPanel==='outbox'||smsPanel==='detail'&&detailOrigin==='outbox'){if(!outboxLoaded)fetchOutbox();}else if(!messages.length)fetchMessages();else pollFlags();}if(value==='phone'){if(phonePanel==='history')fetchHistory();else fetchCalls();} },
       refresh() { if(page==='sms')return smsPanel==='outbox'||smsPanel==='detail'&&detailOrigin==='outbox'?fetchOutbox():fetchMessages();if(page==='phone')return phonePanel==='history'?fetchHistory():fetchCalls(); },
     };
   };

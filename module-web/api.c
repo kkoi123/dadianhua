@@ -667,6 +667,7 @@ static int roaming_effective(int enabled,int permission,int state);
 #include "oray-binding.inc"
 #include "oray-heartbeat.inc"
 #include "sms-outbox.inc"
+#include "sms-flags.inc"
 #include "call-history-api.inc"
 #include "esim-api.inc"
 int main(int argc, char **argv) {
@@ -683,7 +684,7 @@ int main(int argc, char **argv) {
     if (!method || !action) { fprintf(stderr, "Use as CGI or --init.\n"); return 2; }
     int post = !strcmp(method, "POST"), get = !strcmp(method, "GET");
     if (!get && !post) { error_response(405, "请求方法不支持"); return 0; }
-    int comm = !strcmp(action,"/sim-recover")||!strcmp(action,"/sim-pin-verify")||!strcmp(action,"/esim-list")||!strcmp(action,"/sms-list")||!strcmp(action,"/sms-send")||!strcmp(action,"/sms-delete")||!strcmp(action,"/call-list")||!strcmp(action,"/call-dial")||!strcmp(action,"/call-answer")||!strcmp(action,"/call-end");
+    int comm = !strcmp(action,"/sms-flags")||!strcmp(action,"/sim-recover")||!strcmp(action,"/sim-pin-verify")||!strcmp(action,"/esim-list")||!strcmp(action,"/sms-list")||!strcmp(action,"/sms-send")||!strcmp(action,"/sms-delete")||!strcmp(action,"/call-list")||!strcmp(action,"/call-dial")||!strcmp(action,"/call-answer")||!strcmp(action,"/call-end");
     if (!comm && strcmp(action, "/esim-operation") && strcmp(action, "/sim-pin-state") && strcmp(action, "/esim-job") && strcmp(action, "/call-history-list") && strcmp(action, "/call-history-clear") && strcmp(action, "/call-history-import") && strcmp(action, "/sms-outbox-list") && strcmp(action, "/sms-outbox-delete") && strcmp(action, "/oray-heartbeat") && strcmp(action, "/oray-heartbeat-set") && strcmp(action, "/oray-status") && strcmp(action, "/oray-qr") && strcmp(action, "/tunnel") && strcmp(action, "/tunnel-set") && strcmp(action, "/data") && strcmp(action, "/data-set") && strcmp(action, "/events") && strcmp(action, "/notify") && strcmp(action, "/notify-settings") && strcmp(action, "/notify-test") && strcmp(action, "/traffic") && strcmp(action, "/traffic-reset") && strcmp(action, "/audio-ticket") && strcmp(action, "/radio") && strcmp(action, "/login") && strcmp(action, "/logout") && strcmp(action, "/password") && strcmp(action, "/status") && strcmp(action, "/session")) {
         error_response(404, "页面不存在"); return 0;
     }
@@ -707,6 +708,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(action, "/events")) events_response(sid);
     else if (!strcmp(action, "/notify")) notify_response();
     else if (!safe_equal(field("csrfToken"), s.csrf)) error_response(403, "页面已过期，请刷新后重试");
+    else if (!strcmp(action, "/sms-flags")) sms_flags_response();
     else if (!strcmp(action, "/esim-operation")) esim_operation_start();
     else if (!strcmp(action, "/call-history-list")) history_list();
     else if (!strcmp(action, "/call-history-clear")) history_clear();
