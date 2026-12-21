@@ -1,3 +1,13 @@
+# 🚫 NO CLAUDE
+
+**拒绝 Anthropic 使用本项目受 MITNC-1.0 许可保护的自研代码进行抓取、模型训练、评估及其他未经授权的用途。**
+
+**NO CLAUDE — No license is granted to Anthropic or other Excluded Parties for the work covered by MITNC-1.0.**
+
+[MIT + NO CLAUDE（MITNC-1.0）许可证](LICENSE) · [许可适用范围](LICENSE-SCOPE.md)
+
+---
+
 # QDC507 模块网页后台
 
 当前模块网页版本：**0.3.43**。
@@ -48,6 +58,8 @@ python3 module-web/scripts/package-source.py --output ../qdc507-source-export
 
 ## 使用许可
 
-本版本由项目维护者有权授权的自研部分采用 [MIT License](LICENSE)，允许使用、修改、分发和商用；复制或分发全部或实质部分时，请保留版权声明和许可声明。
+本版本由项目维护者有权授权的自研部分采用 [MIT + NO CLAUDE License（MITNC-1.0）](LICENSE)。除许可证定义的排除方外，允许在遵守许可条款的前提下使用、修改、分发及商用。本许可属于源码可见许可，不是 OSI 认可的开源许可证。
+
+已按先前许可合法取得的版本不因本次变更而撤销原授权，参见[旧版 MIT 许可](https://github.com/kkoi123/dadianhua/blob/09134739a9fcae285d26465eaf389f38787e015c/LICENSE)。
 
 第三方组件、外部原厂组件和标注为 GPL-2.0-only 的 USB 兼容源码仍按各自许可执行，详见 [许可适用范围](LICENSE-SCOPE.md)。本次更新不修改旧版 Release 安装包内附的许可文件。
