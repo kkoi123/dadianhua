@@ -53,7 +53,8 @@ crypto_build
 "$NATIVE_CC" -std=c11 -O2 -Wall -Wextra -Werror "$ROOT/audio-pcm.c" \
     -lpthread -ldl -o "$ROOT/build/pcm-native"
 printf 'Native CGI: %s\n' "$ROOT/build/api-native"
-if [ "$MODE" = --native-only ]; then sh "$ROOT/build-esim-management.sh" --native-only; exit 0; fi
+if [ "$MODE" = --native-only ]; then sh "$ROOT/build-esim-management.sh"
+ZIG="$ZIG" sh "$ROOT/apn/build.sh" --native-only; exit 0; fi
 [ -x "$ZIG" ] && [ "$("$ZIG" version)" = 0.13.0 ] || { printf '%s\n' 'Pinned Zig 0.13.0 is unavailable; run setup-toolchain.sh.' >&2; exit 1; }
 
 mkdir -p "$ROOT/dist/www/bin" "$ROOT/dist/www/cgi-bin" "$ROOT/dist/licenses"

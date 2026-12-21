@@ -684,6 +684,7 @@ int main(int argc, char **argv) {
     int post = !strcmp(method, "POST"), get = !strcmp(method, "GET");
     if (!get && !post) { error_response(405, "请求方法不支持"); return 0; }
     int comm = !strcmp(action,"/sim-recover")||!strcmp(action,"/sim-pin-verify")||!strcmp(action,"/esim-list")||!strcmp(action,"/sms-list")||!strcmp(action,"/sms-send")||!strcmp(action,"/sms-delete")||!strcmp(action,"/call-list")||!strcmp(action,"/call-dial")||!strcmp(action,"/call-answer")||!strcmp(action,"/call-end");
+    if (!strcmp(action, "/apn")) comm = 1;
     if (!comm && strcmp(action, "/esim-operation") && strcmp(action, "/sim-pin-state") && strcmp(action, "/esim-job") && strcmp(action, "/call-history-list") && strcmp(action, "/call-history-clear") && strcmp(action, "/call-history-import") && strcmp(action, "/sms-outbox-list") && strcmp(action, "/sms-outbox-delete") && strcmp(action, "/oray-heartbeat") && strcmp(action, "/oray-heartbeat-set") && strcmp(action, "/oray-status") && strcmp(action, "/oray-qr") && strcmp(action, "/tunnel") && strcmp(action, "/tunnel-set") && strcmp(action, "/data") && strcmp(action, "/data-set") && strcmp(action, "/events") && strcmp(action, "/notify") && strcmp(action, "/notify-settings") && strcmp(action, "/notify-test") && strcmp(action, "/traffic") && strcmp(action, "/traffic-reset") && strcmp(action, "/audio-ticket") && strcmp(action, "/radio") && strcmp(action, "/login") && strcmp(action, "/logout") && strcmp(action, "/password") && strcmp(action, "/status") && strcmp(action, "/session")) {
         error_response(404, "页面不存在"); return 0;
     }
@@ -707,6 +708,19 @@ int main(int argc, char **argv) {
     else if (!strcmp(action, "/events")) events_response(sid);
     else if (!strcmp(action, "/notify")) notify_response();
     else if (!safe_equal(field("csrfToken"), s.csrf)) error_response(403, "页面已过期，请刷新后重试");
+    else if (!strcmp(action, "/apn")) {
+        const char *op=field("op"),*home=field("home"),*old=field("old"),*value=field("value");
+        const char *chars="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.-";
+        if (strcmp(op,"read") && (strcmp(op,"save") ||
+            strlen(home)<5 || strlen(home)>6 || strspn(home,"0123456789")!=strlen(home) ||
+            !*old || strlen(old)>63 || (strcmp(old,"_") && strspn(old,chars)!=strlen(old)) ||
+            !*value || strlen(value)>63 || (strcmp(value,"_") && strspn(value,chars)!=strlen(value)))) {
+            error_response(400,"APN 参数无效");return 0;
+        }
+        if (!strcmp(op,"read")) home=old=value="_";
+        execl("/usrdata/qdc-apn/web","web",op,home,old,value,(char *)NULL);
+        error_response(503,"未安装 APN 扩展，请检查 /usrdata/qdc-apn");
+    }
     else if (!strcmp(action, "/esim-operation")) esim_operation_start();
     else if (!strcmp(action, "/call-history-list")) history_list();
     else if (!strcmp(action, "/call-history-clear")) history_clear();
