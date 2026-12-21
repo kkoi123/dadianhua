@@ -309,9 +309,40 @@
       if (!history.length) { const empty = document.createElement('p'); empty.className = 'empty'; empty.textContent = '暂无记录';fragment.append(empty); }
       $('call-history').replaceChildren(fragment); $('call-history-more').hidden = historyNext === null;
     }
+    const toneNote = $('tone-note');
+    let toneBusy=false, toneKey='';
+    const liveCalls=()=>activeCalls.filter(c=>c.state!==9);
+    function currentKey(){
+      const live=liveCalls(), c=live[0];
+      return live.length===1 && c.state===3 ? JSON.stringify([c.id,c.direction,c.number]) : '';
+    }
+    function renderPad(){
+      const live=liveCalls(), id=currentKey();
+      toneNote.hidden=!live.length;
+      if(id!==toneKey || !id)toneNote.textContent=id?'通话按键 · 按数字、* 或 # 选择语音菜单':'接通一通电话后可使用通话按键';
+      toneKey=id;
+      $('call-number').readOnly=!!live.length;
+      $('dial-backspace').disabled=!!live.length;
+      for(const b of $('dial-pad').children)b.disabled=!!live.length && (!id||toneBusy||!authenticated||preview);
+    }
+    async function pressKey(key){
+      if(!liveCalls().length){
+        if($('call-number').value.length<21)$('call-number').value+=key;
+        return;
+      }
+      const id=currentKey();
+      if(!id||busy||toneBusy||preview||!authenticated||!haveCallState)return;
+      toneBusy=true;renderPad();toneNote.textContent='正在发送通话按键…';
+      try{
+        const reply=await api('dtmf',{method:'POST',body:{callId:String(liveCalls()[0].id),digit:key,requestId:identifier()},timeout:18000});
+        if(id===currentKey())toneNote.textContent=reply.ok?'模块已确认按键，请听语音提示':'按键未确认，请先听语音提示';
+      }catch(e){
+        if(id===currentKey())toneNote.textContent='通话按键 · '+(e.status?e.message:'发送结果未知，请勿重复按键');
+      }finally{toneBusy=false;renderPad();}
+    }
     function renderCalls(calls) {
       const changed = JSON.stringify(activeCalls) !== JSON.stringify(calls);
-      activeCalls = calls; haveCallState = true; audio?.calls(calls);
+      activeCalls = calls; haveCallState = true; renderPad(); audio?.calls(calls);
       if (changed && page === 'phone' && phonePanel === 'history') fetchHistory();
       const fragment = document.createDocumentFragment();
       for (const c of calls.filter(x => x.state !== 9)) {
@@ -374,7 +405,7 @@
     for (const [key, letters] of [['1',''],['2','ABC'],['3','DEF'],['4','GHI'],['5','JKL'],['6','MNO'],['7','PQRS'],['8','TUV'],['9','WXYZ'],['*',''],['0','+'],['#','']]) {
       const node = document.createElement('button');node.type = 'button';node.className = 'dial-key';node.setAttribute('aria-label', key);
       const digit = document.createElement('strong'), hint = document.createElement('small');digit.textContent = key;hint.textContent = letters;node.append(digit,hint);
-      node.addEventListener('click', () => { if ($('call-number').value.length < 21) $('call-number').value += key; });$('dial-pad').append(node);
+      node.addEventListener('click', () => pressKey(key));$('dial-pad').append(node);
     }
     $('dial-backspace').addEventListener('click', () => { $('call-number').value = $('call-number').value.slice(0,-1); });
     function dialNumber(value) {
@@ -389,7 +420,7 @@
     $('call-clear').addEventListener('click', () => { if(busy || preview || !authenticated || !confirm('清除模块中的所有通话记录？手机和电脑都会同步清除，不会挂断当前电话。')) return; operation(async valid => { await migrateHistory(valid); if(!valid())return; await request('call-history-clear'); if(valid()){history=[];historyNext=null;renderHistory();status('call-message','通话记录已清除。');} }, 'call-message'); });
     renderHistory();
     return {
-      auth(value) { authenticated = value;generation++;if(!value) { history=[];historyNext=null;historyPending=false;renderHistory();audio?.stop();selectedSMS=null;selectedOutbox=null;outbox=[];outboxNext=null;outboxLoaded=false;detailOrigin='list';$('sms-outbox-list').replaceChildren();$('sms-outbox-count').textContent='';smsView('list');phoneView('dial');$('sms-detail-content').replaceChildren();$('call-live').hidden=true;sim='';messages=[];next=null;activeCalls=[];canMutate=false;haveCallState=false;$('sms-list').replaceChildren();$('call-list').replaceChildren();$('sms-compose').reset();status('sms-message','');status('call-message',''); } controls(); },
+      auth(value) { authenticated = value;generation++;if(!value) { history=[];historyNext=null;historyPending=false;renderHistory();audio?.stop();selectedSMS=null;selectedOutbox=null;outbox=[];outboxNext=null;outboxLoaded=false;detailOrigin='list';$('sms-outbox-list').replaceChildren();$('sms-outbox-count').textContent='';smsView('list');phoneView('dial');$('sms-detail-content').replaceChildren();$('call-live').hidden=true;sim='';messages=[];next=null;activeCalls=[];renderPad();canMutate=false;haveCallState=false;$('sms-list').replaceChildren();$('call-list').replaceChildren();$('sms-compose').reset();status('sms-message','');status('call-message',''); } controls(); },
       activeCall() { return activeCalls.some(c => c.state === 3); },
       events(data, changedSMS) {
         if (!authenticated) return;

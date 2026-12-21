@@ -9,7 +9,7 @@
   <script src="sms-codec.js?v=0.3.43" defer></script>
   <script src="call-audio.js?v=0.3.43" defer></script>
   <script src="audio.js?v=0.3.43" defer></script>
-  <script src="communications.js?v=0.3.43" defer></script>
+  <script src="communications.js?v=0.3.43-dtmf1" defer></script>
   <script src="events.js?v=0.3.43" defer></script>
   <script src="app.js?v=0.3.43" defer></script>
 </head>
@@ -101,7 +101,7 @@
         </div>
         <p id="call-message" class="form-message comm-feedback" role="status" hidden></p>
         <article id="call-live" class="card" hidden><div class="section-head"><h2>当前通话</h2></div><div id="call-list"></div></article>
-        <article id="phone-panel-dial" class="card dial-card" role="tabpanel" aria-labelledby="phone-tab-dial"><form id="call-dial"><label class="visually-hidden" for="call-number">拨打号码</label><div class="dial-number"><input id="call-number" type="tel" maxlength="21" autocomplete="tel" placeholder="输入电话号码" required><button id="dial-backspace" type="button" class="icon-button" aria-label="删除最后一位">⌫</button></div><div id="dial-pad" class="dial-pad" aria-label="数字键盘"></div><button id="call-dial-button" class="primary full-width" type="submit" disabled><svg aria-hidden="true"><use href="#icon-phone"></use></svg>呼叫</button></form></article>
+        <article id="phone-panel-dial" class="card dial-card" role="tabpanel" aria-labelledby="phone-tab-dial"><form id="call-dial"><label class="visually-hidden" for="call-number">拨打号码</label><div class="dial-number"><input id="call-number" type="tel" maxlength="21" autocomplete="tel" placeholder="输入电话号码" required><button id="dial-backspace" type="button" class="icon-button" aria-label="删除最后一位">⌫</button></div><p id="tone-note" class="card-note" role="status" hidden></p><div id="dial-pad" class="dial-pad" aria-label="数字键盘"></div><button id="call-dial-button" class="primary full-width" type="submit" disabled><svg aria-hidden="true"><use href="#icon-phone"></use></svg>呼叫</button></form></article>
         <article id="phone-panel-history" class="card" role="tabpanel" aria-labelledby="phone-tab-history" hidden><div class="section-head"><h2>通话记录</h2><div class="comm-actions"><button id="call-refresh" class="secondary" type="button">刷新</button><button id="call-clear" class="secondary">清除记录</button></div></div><div id="call-history"></div><button id="call-history-more" class="secondary full-width" type="button" hidden>加载更多</button><p class="card-note">记录保存在模块中，网页关闭时仍会记录，断电后保留。最多保留最近 500 条。</p></article>
         <article class="card"><div class="section-head"><h2>通话声音</h2><div class="comm-actions"><button id="audio-start" class="secondary">启动音频</button><button id="audio-mute" class="secondary" disabled>静音</button><button id="audio-stop" class="secondary">停止音频</button></div></div><p id="audio-message" class="form-message" role="status">拨号或接听后，接通时自动启动声音；中断后可点“启动音频”重试。</p><div id="audio-output-panel" class="audio-output-panel"><div class="audio-output-head"><label for="audio-output-select">听筒 / 扬声器 / 耳机</label><button id="audio-output" class="secondary" aria-controls="audio-output-panel">声音输出</button></div><select id="audio-output-select" hidden></select><p id="audio-output-hint" class="muted" role="status">音频启动后显示可选设备。</p></div><p id="audio-browser-counts" class="muted">手机接收 0 帧 · 手机发送 0 帧</p><p id="audio-module-counts" class="muted">模块音频尚未启动</p></article>
       </section>
